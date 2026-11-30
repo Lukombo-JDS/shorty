@@ -1,0 +1,276 @@
+#![allow(dead_code, unused_variables, unused_imports)]
+
+use std::collections::HashMap;
+use std::fs;
+use std::process::exit;
+use rand::distr::{Alphanumeric, SampleString};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+const NB_KEY_CHARACTERS: usize = 12;
+const PATH:&str = "store.json";
+#[derive(Serialize,Deserialize)]
+pub struct ShortLink{
+    pub url: String,
+    pub key: String
+}
+impl ShortLink {
+
+    /// ShortLink Constructor: creating ShortLink instance
+    /// with a url and a key
+    pub fn new(key: String, url: String)->Result<Self,String>{
+
+
+        if key.trim().is_empty() {
+            return Err(String::from("Error: key empty"));
+        }
+
+        if key.contains("http://") || key.contains("https://"){
+            return Err(String::from("Error: key already have url scheme"))
+        }
+
+        match Url::parse(&url) {
+            Ok(url_parsed) =>{
+
+                if url_parsed.scheme() != "http" && url_parsed.scheme() != "https" {
+                    return Err(String::from("Error: unsupported scheme"));
+                }
+
+                if url_parsed.host().is_none() {
+                    return Err(String::from("Error: missing host"));
+                }
+                if url_parsed.scheme() == "http"{
+                    let mut url_key = "http://".to_string();
+                    url_key.push_str(&key);
+                    return Ok(ShortLink{
+                        url: url_parsed.to_string(),
+                        key: url_key
+                    })
+                }else if url_parsed.scheme() == "https" {
+                    let mut url_key = "https://".to_string();
+                    url_key.push_str(&key);
+                    return Ok(ShortLink{
+                        url: url_parsed.to_string(),
+                        key: url_key
+                    })
+                }else{
+                    Err(String::from("Error: invalid url scheme"))
+                }
+
+            },
+            Err(err) => Err(err.to_string())
+        }
+    }
+
+    ///Getting the stored url
+    pub fn get_url(&self)->&str {
+        &self.url
+    }
+
+    ///Getting the stored key
+    pub fn get_key(&self)->&str{
+        &self.key
+    }
+}
+
+#[derive(Serialize,Deserialize,Debug)]
+pub struct ShortStore{
+    pub links: HashMap<String, String>
+}
+impl ShortStore{
+
+    ///ShortStore Constructor for a new instance
+    pub fn new()->ShortStore{
+        // fs::File::create_new(PATH).or(Err("create new json store error: ".to_string()));
+        ShortStore {
+            links: HashMap::new(),
+        }
+    }
+
+    ///ShortStore insert into HashMap (InMemory)
+    pub fn insert(&mut self, link: ShortLink)->Result<(),String>{
+
+        if self.links.contains_key(&link.key) {
+            return Err(String::from("Error: key already exists")) // url exist for the specific key
+        }
+
+        self.links.insert(link.key, link.url);
+
+        Ok(())
+    }
+
+    ///ShortStore generate an Alphanumeric key
+    pub fn generate_key() -> String {
+        Alphanumeric.sample_string(&mut rand::rng(), NB_KEY_CHARACTERS)
+    }
+
+    ///ShortStore shorten an url
+    /// Return the shortened url as a key
+    pub fn shorten(&mut self, url: String) -> Result<String, String> {
+        self.shorten_with_generator(url, Self::generate_key)
+    }
+
+    ///ShortStore shorten logic
+    pub fn shorten_with_generator(&mut self, url: String, mut generate: impl FnMut() -> String)->Result<String,String>{
+
+        for _ in 0..10 {
+
+            let key_generated = generate();
+
+            if !key_generated.contains("http://") && !key_generated.contains("https://"){
+
+                let mut key_http = "http://".to_string();
+                key_http.push_str(&key_generated);
+
+                let mut key_https = "https://".to_string();
+                key_https.push_str(&key_generated);
+
+                if !self.links.contains_key(&key_http) && !self.links.contains_key(&key_https){
+                    let link = ShortLink::new(
+                        key_generated.clone(),
+                        url
+                    )?;
+                    let key = link.key.clone();
+                    self.insert(link)?;
+
+                    return Ok(key);
+                }
+
+            }
+        }
+        Err(String::from("Error: no free key found"))
+    }
+
+    ///ShortStore find the url with the given key
+    pub fn resolve(&self, key: &str)->Option<&str>{
+        self.links.get(key).map(String::as_str)
+    }
+
+    ///ShortStore save link into a file
+    pub fn save(&self) -> Result<(),String>{
+        self.save_with_writer(Self::writer)
+
+    }
+
+    //Writer for save function
+    pub fn writer(path:&str, contents:&str) -> Result<(), String> {
+        fs::write(path, contents).or(Err("can not write store into file".to_string()))
+    }
+
+    ///Save store logic
+    ///save the store into a file.
+    pub fn save_with_writer(&self, writer: impl Fn(&str,&str) -> Result<(),String>) -> Result<(),String> {
+
+        serde_json::to_string_pretty(self).map_or_else(
+            |err| {
+                Err(err.to_string())
+            },
+            |content| {
+                writer(PATH,&content)
+            }
+        )
+    }
+
+    pub fn reader(path:&str)->Result<String,String>{
+        fs::read_to_string(path).or(Err("can not read the file".to_string()))
+    }
+
+    pub fn load_with_deserializer(&self, reader: impl FnOnce(&str)->Result<String,String>)->Result<Self, String>{
+
+        let f = reader(PATH).map_or_else(
+            |err|{
+                Err(err.to_string())
+            },
+            |r|{
+                let store:Self = match serde_json::from_str(&r){
+                    Ok(c) => c,
+                    Err(_) => ShortStore{
+                        links: HashMap::new(),
+                    }
+                };
+                Ok(store)
+            });
+        f
+    }
+
+    /// ShortStore load from json store file: \
+    /// Ok --> ShortStore \
+    /// Err --> File's error \
+    /// if error from deserialization --> ShortStore empty
+    pub fn load(&self) -> Result<Self, String> {
+        self.load_with_deserializer(Self::reader)
+    }
+}
+
+#[derive(Debug)]
+pub struct CliManager {
+    pub args: Vec<String>,
+    pub store: ShortStore,
+}
+
+impl CliManager {
+    pub fn constructor(user_inputs: Vec<String>) -> CliManager {
+        let link_store_initialize: ShortStore = ShortStore::new();
+        // let user_inputs = std::env::args().collect();
+
+        CliManager {
+            args: user_inputs,
+            store: link_store_initialize,
+        }
+    }
+    pub fn get_request(&self) -> Option<String>{
+        match self.args.get(2) {
+            Some(res) => {
+                let url = res.clone();
+                Some(url)
+            },
+            None => None
+        }
+    }
+    pub fn get_flags(&mut self) -> &str {
+        match self.args.get(1){
+            Some(value) => value,
+            None => ""
+        }
+    }
+
+    pub fn router(&mut self)->Result<String,String>{
+        self.router_with_flag(Self::get_flags)
+    }
+    pub fn router_with_flag(&mut self, flag: impl Fn(&mut CliManager)->&str)->Result<String,String>{
+
+        let f = flag(self);
+
+        match f {
+            "-c"|"--create" => {
+                match self.get_request() {
+                    Some(url) => {
+                        self.store.shorten(url)
+                    },
+                    None => Err(String::from("request not found"))
+                }
+            },
+            "-g"|"--get" => {
+                match self.get_request() {
+                    Some(url) => {
+                        let r = self.store.resolve(url.as_str());
+                            match r {
+                                Some(res) => {
+                                    Ok(res.to_string())
+                                },
+                                None => Err(String::from("url key not found"))
+                            }
+                    }
+                    None => Err(String::from("request not found"))
+                }
+            },
+            _ => {
+                Err(String::from("\
+                Usage:\
+                --> shorty -c|--create <url>\
+                --> shorty -g|--get <url key>\
+                "))
+            }
+        }
+    }
+}
