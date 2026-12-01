@@ -12,20 +12,20 @@ use shorty::{CliManager, ShortStore};
 /// Object saving user url and its key.
 
 fn main() {
-    // let pathbuf = PathBuf::from("shorty-links.json");
-    // println!("{}", pathbuf.display());
-    //
-    // let store = ShortStore::new();
-    // // store.shorten("https://discord.com".to_string()).expect("can not shorten the url");
-    // // store.shorten("https://youtube.com".to_string()).expect("can not shorten the url");
-    // let path = pathbuf.as_path().to_str().expect("path not found");
-    // // store.save(path).expect("can not save the store");
-    // let links_resolved = store.load().expect("Error: can not load the file");
-    //
-    // println!("{:?}", links_resolved)
-    
-    // let cli = CliManager::constructor(vec!["-g".to_string(),"http://discord.com".to_string()]);
-    // println!("{:?}",cli);
+
+    let arguments:Vec<String> = std::env::args().collect();
+
+    let mut cli = CliManager::constructor(arguments);
+    match cli.router() {
+        Ok(res) => {
+            println!("{}",res)
+        }
+        Err(error) => {
+            eprintln!("{}", error)
+        }
+    }
+
+
 }
 
 

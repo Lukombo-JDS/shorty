@@ -56,7 +56,6 @@ impl ShortLink {
                 }else{
                     Err(String::from("Error: invalid url scheme"))
                 }
-
             },
             Err(err) => Err(err.to_string())
         }
@@ -91,17 +90,32 @@ impl ShortStore{
     pub fn insert(&mut self, link: ShortLink)->Result<(),String>{
 
         if self.links.contains_key(&link.key) {
-            return Err(String::from("Error: key already exists")) // url exist for the specific key
+            return Err(String::from("Error: key already exist")); //key exist for a specific url
         }
 
-        self.links.insert(link.key, link.url);
+        if !self.url_exist(&link.url) {
+            self.links.insert(link.key,link.url);
+            Ok(self.save()?)
 
-        Ok(())
+        }else{
+            Err(String::from("Error: url already exist"))
+        }
+
     }
 
     ///ShortStore generate an Alphanumeric key
     pub fn generate_key() -> String {
         Alphanumeric.sample_string(&mut rand::rng(), NB_KEY_CHARACTERS)
+    }
+
+    fn url_exist(&self,url: &str)->bool{
+
+        for v in self.links.values(){
+            if *v == url.to_string(){
+               return true
+            }
+        }
+        false
     }
 
     ///ShortStore shorten an url
@@ -127,15 +141,15 @@ impl ShortStore{
 
                 if !self.links.contains_key(&key_http) && !self.links.contains_key(&key_https){
                     let link = ShortLink::new(
-                        key_generated.clone(),
-                        url
+                        key_generated,
+                        url,
                     )?;
-                    let key = link.key.clone();
-                    self.insert(link)?;
 
+                    let key = link.key.clone();
+
+                    self.insert(link)?;
                     return Ok(key);
                 }
-
             }
         }
         Err(String::from("Error: no free key found"))
@@ -149,7 +163,6 @@ impl ShortStore{
     ///ShortStore save link into a file
     pub fn save(&self) -> Result<(),String>{
         self.save_with_writer(Self::writer)
-
     }
 
     //Writer for save function
@@ -172,7 +185,21 @@ impl ShortStore{
     }
 
     pub fn reader(path:&str)->Result<String,String>{
-        fs::read_to_string(path).or(Err("can not read the file".to_string()))
+        // fs::read_to_string(path).or(Err("can not read the file".to_string()));
+
+        let f =  fs::read_to_string(path).unwrap_or_else(
+            |c| {
+                let file = fs::File::create(path).or(Err(String::from("can not create file")));
+                file.err().unwrap_or(String::from("can not create file"))
+
+            }
+        );
+
+        Ok(f)
+
+        // let _ = fs::File::create(path).or(Err("can not create file".to_string()));
+        // fs::read_to_string(path).or(Err("can not read the file".to_string()))
+
     }
 
     pub fn load_with_deserializer(&self, reader: impl FnOnce(&str)->Result<String,String>)->Result<Self, String>{
@@ -182,12 +209,9 @@ impl ShortStore{
                 Err(err.to_string())
             },
             |r|{
-                let store:Self = match serde_json::from_str(&r){
-                    Ok(c) => c,
-                    Err(_) => ShortStore{
-                        links: HashMap::new(),
-                    }
-                };
+                let store:Self = serde_json::from_str(&r).unwrap_or_else(|_| ShortStore {
+                    links: HashMap::new(),
+                });
                 Ok(store)
             });
         f
@@ -211,7 +235,6 @@ pub struct CliManager {
 impl CliManager {
     pub fn constructor(user_inputs: Vec<String>) -> CliManager {
         let link_store_initialize: ShortStore = ShortStore::new();
-        // let user_inputs = std::env::args().collect();
 
         CliManager {
             args: user_inputs,
@@ -245,15 +268,18 @@ impl CliManager {
             "-c"|"--create" => {
                 match self.get_request() {
                     Some(url) => {
-                        self.store.shorten(url)
+                        let mut url_key_store = self.store.load()?;
+                        url_key_store.shorten(url)
+
                     },
                     None => Err(String::from("request not found"))
                 }
             },
             "-g"|"--get" => {
                 match self.get_request() {
-                    Some(url) => {
-                        let r = self.store.resolve(url.as_str());
+                    Some(url_secret) => {
+                        let url_key_store = self.store.load()?;
+                        let r = url_key_store.resolve(url_secret.as_str());
                             match r {
                                 Some(res) => {
                                     Ok(res.to_string())
@@ -273,4 +299,6 @@ impl CliManager {
             }
         }
     }
+
+
 }
