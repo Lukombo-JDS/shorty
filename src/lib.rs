@@ -7,7 +7,7 @@ use rand::distr::{Alphanumeric, SampleString};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-const NB_KEY_CHARACTERS: usize = 12;
+const NB_KEY_CHARACTERS: usize = 4;
 const PATH:&str = "store.json";
 #[derive(Serialize,Deserialize)]
 pub struct ShortLink{
@@ -224,6 +224,12 @@ impl ShortStore{
     pub fn load(&self) -> Result<Self, String> {
         self.load_with_deserializer(Self::reader)
     }
+
+    pub fn list(&self) -> Option<Vec<String>>{
+
+        todo!()
+    }
+
 }
 
 #[derive(Debug)]
