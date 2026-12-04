@@ -2,7 +2,7 @@
 #[cfg(test)]
 mod tests_short_store {
     use std::path::PathBuf;
-    use shorty::{ShortStore,ShortLink};
+    use shorty::{ShortStore, ShortLink, List};
     
     const NB_KEY_CHARACTERS:usize = 12;
 
@@ -15,10 +15,81 @@ mod tests_short_store {
             }
         "#;
 
-    /*
-     * load Tests
-     */
+    const DATA_LIST:&str = r#"
+            {
+                "links": {
+                    "https://abc123":"https://exemple.com",
+                    "http://def456":"http://exemple2.com",
+                    "http://ghi789":"http://exemple3.com",
+                    "http://jkl101112":"http://exemple4.com",
+                    "http://mno131415":"http://exemple5.com"
+                }
+            }
+        "#;
 
+
+
+    #[test]
+    fn verify_exact_content_extracted(){
+
+        let data_tuple: Vec<(&str,&str)> = Vec::from([
+            ("https://abc123","https://exemple.com"),
+            ("http://def456","http://exemple2.com"),
+            ("http://ghi789","http://exemple3.com"),
+            ("http://jkl101112","http://exemple4.com"),
+            ("http://mno131415","http://exemple5.com")
+        ]);
+
+        let store = ShortStore::new();
+        let reader = |a:&str|{
+            Ok(DATA_LIST.to_string())
+        };
+
+        let links_resolved = store.load_with_deserializer(reader).expect("invalid reader: ");
+
+        let list_res = links_resolved.list(4);
+        let list = list_res.unwrap();
+        println!("{:?}", list);
+
+
+
+        assert!(
+            list.contains(&List{
+                url_key: data_tuple[3].0.to_string(),
+                url: data_tuple[3].1.to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn verify_exact_count(){
+        let store = ShortStore::new();
+        let reader = |a:&str|{
+            Ok(DATA_LIST.to_string())
+        };
+
+        let links_resolved = store.load_with_deserializer(reader).expect("invalid reader: ");
+
+        for n in 1..6 {
+            let list_res = links_resolved.list(n);
+            let list = list_res.unwrap();
+            println!("{:?}", list);
+
+            assert_eq!(list.len() as u32, n);
+        }
+    }
+
+    #[test]
+    fn verify_list_is_generated(){
+        let store = ShortStore::new();
+        let reader = |a:&str|{
+            Ok(DATA.to_string())
+        };
+
+        let links_resolved = store.load_with_deserializer(reader).expect("invalid reader: ");
+        let list = links_resolved.list(2);
+        assert!(list.is_ok())
+    }
 
     #[test]
     fn rejects_url_already_in_store(){
@@ -40,7 +111,9 @@ mod tests_short_store {
     }
 
 
-
+    /*
+     * load Tests
+     */
     #[test]
     fn verify_links_loaded_into_store(){
 

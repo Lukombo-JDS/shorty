@@ -1,13 +1,14 @@
 #![allow(dead_code, unused_variables, unused_imports)]
 
 use std::collections::HashMap;
-use std::fs;
+use std::{fmt, fs};
 use std::process::exit;
 use rand::distr::{Alphanumeric, SampleString};
 use serde::{Deserialize, Serialize};
 use url::Url;
+use clap::Parser;
 
-const NB_KEY_CHARACTERS: usize = 12;
+const NB_KEY_CHARACTERS: usize = 4;
 const PATH:&str = "store.json";
 #[derive(Serialize,Deserialize)]
 pub struct ShortLink{
@@ -69,6 +70,27 @@ impl ShortLink {
     ///Getting the stored key
     pub fn get_key(&self)->&str{
         &self.key
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct List {
+    pub url_key: String,
+    pub url: String,
+}
+
+impl fmt::Display for List {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({} lignes)", self.url_key, self.url)
+    }
+}
+
+impl List {
+    pub fn new() -> List {
+        List {
+            url_key: String::new(),
+            url: String::new(),
+        }
     }
 }
 
@@ -224,8 +246,37 @@ impl ShortStore{
     pub fn load(&self) -> Result<Self, String> {
         self.load_with_deserializer(Self::reader)
     }
+
+    ///Function to create list of the current element in the json file
+    ///n is the maximum of element in that list.
+    pub fn list(&self, mut n: u32) -> Result<Vec<List>, String> {
+        if self.links.len() == 0 {
+            return Ok(vec![]);
+        };
+
+        if n == 0 {
+            return Err(String::from("n must be > 0"));
+        }
+
+        let mut key_values: Vec<List> = Vec::new();
+
+        for kv in &self.links {
+            key_values.push(List {
+                url_key: kv.0.clone(),
+                url: kv.1.clone(),
+            });
+
+            if n == 1 {
+                break
+            }
+            n -= 1;
+        }
+
+        Ok(key_values)
+    }
 }
 
+///CLI struct with arguments field and ShortStore field
 #[derive(Debug)]
 pub struct CliManager {
     pub args: Vec<String>,
@@ -241,6 +292,8 @@ impl CliManager {
             store: link_store_initialize,
         }
     }
+
+    ///Get request arg after the flag
     pub fn get_request(&self) -> Option<String>{
         match self.args.get(2) {
             Some(res) => {
@@ -250,10 +303,39 @@ impl CliManager {
             None => None
         }
     }
-    pub fn get_flags(&mut self) -> &str {
+
+    ///Get flags args
+    pub fn get_flags(&mut self) -> &str { //TODO changing the return into a Option<String>
         match self.args.get(1){
             Some(value) => value,
             None => ""
+        }
+    }
+
+    ///Get args request for the list
+    pub fn get_list(&self) -> Result<(String, String, u32), String> {
+        let mut tuple: (String, String, u32) = (String::new(), String::new(), 0);
+
+        match self.args.get(0..4) {
+            Some(args) => {
+                tuple.0 = args[1usize].clone();
+                tuple.1 = args[2usize].clone();
+                let num = args[3usize].parse::<u32>();
+                match num {
+                    Ok(n) => {
+                        tuple.2 = n;
+                        Ok(tuple)
+                    },
+                    Err(err_parse) => {
+                        Err(err_parse.to_string())
+                    }
+                }
+            },
+            None => Err(String::from("\
+            invalid arguments\n\
+            Usage:\n\
+                shorty -l -n <n>\n
+            "))
         }
     }
 
@@ -290,15 +372,43 @@ impl CliManager {
                     None => Err(String::from("request not found"))
                 }
             },
+            "-l" | "--list" => {
+                match self.get_list() {
+                    Ok(tuple) => {
+                        if tuple.1 != "-n".to_string() {
+                            Err(String::from("\
+                                Usage:\n
+                                --> shorty -c|--create <url>\n
+                                --> shorty -g|--get <url key>\n
+                                --> shorty -l|--list -n <n> \n
+                                "))
+                        } else {
+                            let mut element: String = String::new();
+                            let num_return = tuple.2;
+                            let store = self.store.load()?;
+                            let list_vector_result = store.list(num_return);
+                            let list: Vec<List> = list_vector_result?.into_iter().collect();
+                            for l in list {
+                                let result = match serde_json::to_string_pretty(&l) {
+                                    Ok(e) => { e }
+                                    Err(err) => { err.to_string() }
+                                };
+                                element = element + result.as_str();
+                            };
+                            Ok(element)
+                        }
+                    },
+                    Err(err) => Err(err)
+                }
+            }
             _ => {
                 Err(String::from("\
-                Usage:\
-                --> shorty -c|--create <url>\
-                --> shorty -g|--get <url key>\
+                Usage: \n
+                --> shorty -c|--create <url>\n
+                --> shorty -g|--get <url key>\n
+                --> shorty -l|--list -n <n>\n
                 "))
             }
         }
     }
-
-
 }

@@ -1,3 +1,5 @@
 /target
 .idea
 *.json
+*.bin
+shorty
