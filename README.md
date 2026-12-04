@@ -26,3 +26,11 @@ Learned the basic of Rust through a small CLI project:
 cargo build --release
 cp ./target/release/shorty ./shorty
 ```
+
+## Usage
+
+```shell
+shorty -c <url> : create the url key into store.json
+shorty -g <url_key> : get the url source
+shorty -l -n <number> : list n element of the json file
+```
