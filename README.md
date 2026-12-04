@@ -19,3 +19,10 @@ Learned the basic of Rust through a small CLI project:
 ## Stack
 
 - Rust std for the most part.
+
+## Build & release
+
+```
+cargo build --release
+cp ./target/release/shorty ./shorty
+```
